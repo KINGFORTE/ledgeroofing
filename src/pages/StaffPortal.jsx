@@ -15,7 +15,7 @@ import { clearAppPushToken, enableAppPush, syncPushToken } from '../utils/push';
 import { AttendancePage, AuditLogPage, DirectChatPage, DirectMessagesPage, DrawingsPage, EmailPage, MeetingsPage, NotificationsPage, TasksPage } from './StaffFeatures';
 import { EmployeeProfilePage, ProfilePage } from './EmployeeProfile';
 import { Bubble, BubbleContent, BubbleGroup, BubbleReactions } from '../components/ui/bubble';
-import { availabilityLabel, availabilityTone } from '../utils/staffProfile';
+import { AVAILABILITY_OPTIONS, availabilityLabel, availabilityTone } from '../utils/staffProfile';
 import '../components/messaging/messaging.css';
 import './staff-dashboard.css';
 
