@@ -384,3 +384,58 @@ BEGIN
   END IF;
 END
 $$;
+
+-- Internal project feed. This is a workspace collaboration surface, separate
+-- from the published website content in content_items.
+CREATE TABLE IF NOT EXISTS project_feed_posts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  author_id UUID NOT NULL REFERENCES staff_users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  project_title TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'on_track',
+  image_url TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT project_feed_posts_status_check CHECK (status IN ('on_track', 'at_risk', 'blocked', 'completed'))
+);
+
+CREATE INDEX IF NOT EXISTS project_feed_posts_created_idx ON project_feed_posts(created_at DESC);
+CREATE INDEX IF NOT EXISTS project_feed_posts_author_idx ON project_feed_posts(author_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS project_feed_likes (
+  post_id UUID NOT NULL REFERENCES project_feed_posts(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES staff_users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (post_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS project_feed_comments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  post_id UUID NOT NULL REFERENCES project_feed_posts(id) ON DELETE CASCADE,
+  author_id UUID NOT NULL REFERENCES staff_users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS project_feed_comments_post_idx ON project_feed_comments(post_id, created_at);
+
+CREATE TABLE IF NOT EXISTS project_feed_shares (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  post_id UUID NOT NULL REFERENCES project_feed_posts(id) ON DELETE CASCADE,
+  shared_by UUID NOT NULL REFERENCES staff_users(id) ON DELETE CASCADE,
+  conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS project_feed_shares_post_idx ON project_feed_shares(post_id, created_at DESC);
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ledgeroofing_app') THEN
+    EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON project_feed_posts TO ledgeroofing_app';
+    EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON project_feed_likes TO ledgeroofing_app';
+    EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON project_feed_comments TO ledgeroofing_app';
+    EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON project_feed_shares TO ledgeroofing_app';
+  END IF;
+END
+$$;

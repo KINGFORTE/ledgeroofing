@@ -3,6 +3,7 @@ const CHANNEL_ID = 'ledge-alerts';
 export function notificationTag(kind = 'general') {
   const value = String(kind || 'general');
   if (/meeting|ring|call|video/i.test(value)) return 'Meeting';
+  if (value.startsWith('project_feed')) return 'Workspace';
   if (/task|project|checklist|due/i.test(value)) return 'Tasks';
   if (/drawing|file|upload/i.test(value)) return 'Drawings';
   if (/mail|email|inbox/i.test(value)) return 'Email';

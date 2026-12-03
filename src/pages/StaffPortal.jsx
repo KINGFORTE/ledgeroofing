@@ -14,6 +14,7 @@ import { checkForAppUpdate, openAppUpdate } from '../utils/app-update';
 import { clearAppPushToken, enableAppPush, syncPushToken } from '../utils/push';
 import { AttendancePage, AuditLogPage, DirectChatPage, DirectMessagesPage, DrawingsPage, EmailPage, MeetingsPage, NotificationsPage, TasksPage } from './StaffFeatures';
 import { EmployeeProfilePage, ProfilePage } from './EmployeeProfile';
+import ProjectFeed from './ProjectFeed';
 import { Bubble, BubbleContent, BubbleGroup, BubbleReactions } from '../components/ui/bubble';
 import { AVAILABILITY_OPTIONS, availabilityLabel, availabilityTone } from '../utils/staffProfile';
 import '../components/messaging/messaging.css';
@@ -974,7 +975,7 @@ export default function StaffPortal() {
       const result = await apiRequest('/workspace/direct-messages', { method: 'POST', body: JSON.stringify({ userId }) });
       navigate(`/staff/messages/${result.conversationId}`);
     } catch (requestError) {
-      setError(requestError.message || 'Could not open that conversation.');
+      setAlertToast({ title: 'Could not open conversation', body: requestError.message || 'Try again in a moment.', senderName: 'Workspace' });
     }
   }
 
@@ -1067,9 +1068,11 @@ export default function StaffPortal() {
   const canUseEmail = user.canManageEmail || user.role === 'owner' || user.role === 'admin';
   const unreadNotifications = notifications.filter((item) => !item.read_at).length;
   const unreadMessages = notifications.filter((item) => !item.read_at && item.kind === 'new_message').length;
+  const unreadFeed = notifications.filter((item) => !item.read_at && String(item.kind).startsWith('project_feed')).length;
   const nav = [
     { id: 'home', label: 'Overview', icon: Home },
     { id: 'workspace', label: 'Workspace', icon: MessageSquare },
+    { id: 'feed', label: 'Project feed', icon: StickyNote, badge: unreadFeed },
     { id: 'messages', label: 'Messages', icon: MessageCircle, badge: unreadMessages },
     { id: 'tasks', label: 'Tasks', icon: ListTodo },
     { id: 'meetings', label: 'Meetings', icon: Video },
@@ -1088,7 +1091,9 @@ export default function StaffPortal() {
 
   const pageContent = view === 'workspace'
     ? <Workspace user={user} initialConversationId={activeConversationId} />
-    : view === 'messages'
+    : view === 'feed'
+      ? <ProjectFeed user={user} navigate={navigate} onMessage={messagePerson} />
+      : view === 'messages'
       ? (chatId ? <DirectChatPage conversationId={chatId} user={user} navigate={navigate} /> : <DirectMessagesPage user={user} navigate={navigate} />)
       : view === 'tasks' ? <TasksPage user={user} />
         : view === 'meetings' ? <MeetingsPage user={user} joinRequest={joinRequest} onlineMembers={onlineMembers} />
@@ -1234,7 +1239,7 @@ export default function StaffPortal() {
           <div className="min-w-0 flex-1">
             <p className="text-sm font-bold text-slate-900">{alertToast.title}</p>
             <p className="mt-0.5 line-clamp-2 text-xs text-slate-500">{alertToast.body}</p>
-            <button onClick={() => { setAlertToast(null); markNotificationRead(alertToast); }} className="mt-2 text-[11px] font-bold text-green-700 hover:underline">Open notification →</button>
+            {alertToast.id && <button onClick={() => { setAlertToast(null); markNotificationRead(alertToast); }} className="mt-2 text-[11px] font-bold text-green-700 hover:underline">Open notification →</button>}
           </div>
           <button onClick={() => setAlertToast(null)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100" aria-label="Dismiss alert"><X className="h-4 w-4" /></button>
         </div>
