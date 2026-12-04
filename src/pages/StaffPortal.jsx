@@ -806,7 +806,7 @@ export default function StaffPortal() {
   const [ringInvite, setRingInvite] = useState(null);
   const [joinRequest, setJoinRequest] = useState(null);
   const lastRingIdRef = useRef(null);
-  const navScrollRef = useRef(null);
+  const headerRef = useRef(null);
   const activeConversationRef = useRef(null);
 
   const handleIncomingRing = useCallback((ring) => {
@@ -830,12 +830,35 @@ export default function StaffPortal() {
   useEffect(() => { activeConversationRef.current = activeConversationId; }, [activeConversationId]);
 
   useEffect(() => {
-    const container = navScrollRef.current;
-    if (!container) return;
-    const active = container.querySelector('[data-nav-active="true"]');
-    if (!active) return;
-    container.scrollTo({ left: active.offsetLeft - (container.clientWidth - active.clientWidth) / 2, behavior: 'smooth' });
-  }, [view]);
+    const closePanels = () => {
+      setSearchOpen(false);
+      setQuickOpen(false);
+      setNotificationsOpen(false);
+      setMenuOpen(false);
+      setMoreOpen(false);
+    };
+    const handlePointerDown = (event) => {
+      if (headerRef.current && !headerRef.current.contains(event.target)) {
+        setSearchOpen(false); setQuickOpen(false); setNotificationsOpen(false); setMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event) => {
+      const tag = document.activeElement?.tagName;
+      if (event.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) {
+        event.preventDefault();
+        setSearchOpen(true); setQuickOpen(false); setNotificationsOpen(false); setMenuOpen(false);
+      }
+      if (event.key === 'Escape') closePanels();
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
+  useEffect(() => { setMoreOpen(false); }, [location.pathname, location.search]);
 
   useEffect(() => {
     try { localStorage.setItem('ledge-staff-theme', theme); } catch { /* theme still works for this session */ }
@@ -1070,24 +1093,27 @@ export default function StaffPortal() {
   const unreadMessages = notifications.filter((item) => !item.read_at && item.kind === 'new_message').length;
   const unreadFeed = notifications.filter((item) => !item.read_at && String(item.kind).startsWith('project_feed')).length;
   const nav = [
-    { id: 'home', label: 'Overview', icon: Home },
-    { id: 'workspace', label: 'Workspace', icon: MessageSquare },
-    { id: 'feed', label: 'Project feed', icon: StickyNote, badge: unreadFeed },
-    { id: 'messages', label: 'Messages', icon: MessageCircle, badge: unreadMessages },
-    { id: 'tasks', label: 'Tasks', icon: ListTodo },
-    { id: 'meetings', label: 'Meetings', icon: Video },
-    ...(canUseEmail ? [{ id: 'email', label: 'Email', icon: Mail }] : []),
-    { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifications },
-    { id: 'attendance', label: 'Attendance', icon: CalendarDays },
-    { id: 'profile', label: 'My profile', icon: UserRound },
-    { id: 'drawings', label: 'Drawings', icon: ImagePlus },
-    { id: 'projects', label: 'Projects', icon: FileText },
-    { id: 'blog', label: 'Blog posts', icon: BookOpen },
-    { id: 'people', label: 'People', icon: Users },
-    ...(user.role === 'owner' || user.role === 'admin' ? [{ id: 'audit', label: 'Audit log', icon: Shield }] : []),
+    { id: 'home', label: 'Overview', shortLabel: 'Home', icon: Home, group: 'Daily work' },
+    { id: 'feed', label: 'Project feed', shortLabel: 'Feed', icon: StickyNote, group: 'Daily work', badge: unreadFeed },
+    { id: 'messages', label: 'Messages', shortLabel: 'Chats', icon: MessageCircle, group: 'Daily work', badge: unreadMessages },
+    { id: 'tasks', label: 'Tasks', shortLabel: 'Tasks', icon: ListTodo, group: 'Daily work' },
+    { id: 'meetings', label: 'Meetings', icon: Video, group: 'Daily work' },
+    { id: 'workspace', label: 'Workspace', icon: MessageSquare, group: 'Collaborate' },
+    { id: 'notifications', label: 'Notifications', icon: Bell, group: 'Collaborate', badge: unreadNotifications },
+    { id: 'profile', label: 'My profile', icon: UserRound, group: 'People' },
+    { id: 'people', label: 'People directory', icon: Users, group: 'People' },
+    { id: 'attendance', label: 'Attendance', icon: CalendarDays, group: 'People' },
+    { id: 'projects', label: 'Projects', icon: FileText, group: 'Content' },
+    { id: 'blog', label: 'Blog posts', icon: BookOpen, group: 'Content' },
+    { id: 'drawings', label: 'Drawings', icon: ImagePlus, group: 'Content' },
+    ...(canUseEmail ? [{ id: 'email', label: 'Email', icon: Mail, group: 'Admin' }] : []),
+    ...(user.role === 'owner' || user.role === 'admin' ? [{ id: 'audit', label: 'Audit log', icon: Shield, group: 'Admin' }] : []),
   ];
   const title = nav.find((item) => item.id === view)?.label || 'Overview';
-  const primaryNavIds = ['home', 'tasks', 'meetings', 'notifications', 'profile'];
+  const primaryNavIds = ['home', 'feed', 'messages', 'tasks'];
+  const primaryNav = nav.filter((item) => primaryNavIds.includes(item.id));
+  const navGroups = [...new Set(nav.map((item) => item.group))].map((label) => ({ label, items: nav.filter((item) => item.group === label) }));
+  const moreActive = moreOpen || nav.some((item) => !primaryNavIds.includes(item.id) && item.id === view);
 
   const pageContent = view === 'workspace'
     ? <Workspace user={user} initialConversationId={activeConversationId} />
@@ -1112,52 +1138,75 @@ export default function StaffPortal() {
 
   return (
     <div className={`staff-dashboard ${isMessagingView ? 'messaging-viewport' : 'min-h-screen'} bg-slate-50 text-slate-800`} data-theme={theme}>
-      {!isMessagingView && <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-[1500px] items-center justify-between px-4 sm:px-7">
-          <div className="flex items-center gap-3"><Link to="/" className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white p-1"><img src={LOGO} alt="Ledge Roofing logo" className="h-full w-full object-contain" /></Link><div><p className="font-display text-sm font-bold leading-4">Ledge Roofing</p><p className="text-[10px] text-slate-400">Staff workspace</p></div><span className="mx-1 hidden h-7 w-px bg-slate-200 sm:block" /><span className="hidden text-xs font-semibold text-slate-500 sm:block">{title}</span></div>
-          <div className="relative flex items-center gap-3">
-            <a href="/" className="hidden text-xs font-semibold text-slate-500 hover:text-green-700 sm:inline">View public site <ArrowUpRight className="ml-1 inline h-3 w-3" /></a>
-            <button onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')} className="rounded-xl p-2 text-slate-500 hover:bg-slate-100" aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>{theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}</button>
+      {!isMessagingView && <header ref={headerRef} className="staff-topbar sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-[1500px] items-center gap-3 px-4 sm:px-7">
+          <div className="flex min-w-0 items-center gap-3">
+            <Link to="/" className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-sm" aria-label="Ledge Roofing home"><img src={LOGO} alt="Ledge Roofing logo" className="h-full w-full object-contain" /></Link>
+            <div className="hidden min-w-0 sm:block">
+              <div className="flex items-center gap-2"><p className="font-display text-sm font-bold leading-4 text-slate-900">Ledge Roofing</p><span className="rounded-full bg-green-50 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-green-700">Workspace</span></div>
+              <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-400"><span>Staff</span><span>/</span><span className="truncate font-semibold text-slate-600">{title}</span></div>
+            </div>
+          </div>
+
+          <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
             <div className="relative">
-              <button onClick={() => { setSearchOpen(!searchOpen); setQuickOpen(false); setNotificationsOpen(false); }} className="rounded-xl p-2 text-slate-500 hover:bg-slate-100" aria-label="Search"><Search className="h-5 w-5" /></button>
-              {searchOpen && <div className="absolute right-0 top-12 z-50 w-[min(24rem,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
+              <button onClick={() => { setSearchOpen(!searchOpen); setQuickOpen(false); setNotificationsOpen(false); setMenuOpen(false); }} className="staff-header-search hidden items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500 hover:border-green-300 hover:text-green-700 lg:flex" aria-label="Search workspace"><Search className="h-4 w-4" /><span>Search workspace</span><kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-400">/</kbd></button>
+              <button onClick={() => { setSearchOpen(!searchOpen); setQuickOpen(false); setNotificationsOpen(false); setMenuOpen(false); }} className="staff-header-icon rounded-xl p-2 text-slate-500 hover:bg-slate-100 lg:hidden" aria-label="Search workspace"><Search className="h-5 w-5" /></button>
+              {searchOpen && <div className="fixed left-4 right-4 top-16 z-50 w-auto rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl sm:left-auto sm:right-7 sm:w-[24rem]">
                 <input autoFocus value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search tasks, meetings, people…" className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-green-500" />
                 <div className="mt-2 max-h-72 overflow-auto">
                   {searching ? <p className="p-3 text-xs text-slate-500">Searching…</p> : searchQuery.trim().length < 2 ? <p className="p-3 text-xs text-slate-400">Type at least 2 characters.</p> : !searchResults.length ? <p className="p-3 text-xs text-slate-500">No results found.</p> : searchResults.map((r) => <button key={`${r.type}-${r.id}`} onClick={() => { setSearchOpen(false); setSearchQuery(''); setSearchResults([]); navigate(r.type === 'staff' ? `/staff/people/${r.id}` : r.href); }} className="block w-full rounded-lg px-2 py-2 text-left hover:bg-slate-50"><span className="block text-xs font-semibold text-slate-800">{r.title}</span><span className="block text-[11px] text-slate-500">{r.type} · {r.subtitle}</span></button>)}
                 </div>
               </div>}
             </div>
+
+            <div className="staff-header-actions flex items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-50 p-1">
+              <div className="relative">
+                <button onClick={() => { setQuickOpen(!quickOpen); setSearchOpen(false); setNotificationsOpen(false); setMenuOpen(false); }} className="staff-header-icon rounded-lg p-1.5 text-slate-500 hover:bg-white hover:text-green-700" aria-label="Quick actions" title="Quick actions"><Plus className="h-4.5 w-4.5" /></button>
+                {quickOpen && <div className="fixed right-4 top-16 z-50 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl sm:right-7">
+                  <p className="px-3 pb-1 pt-1.5 text-[10px] font-bold uppercase tracking-widest text-slate-400">Create</p>
+                  <button onClick={() => { setQuickOpen(false); navigate('/staff/feed'); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-slate-600 hover:bg-green-50 hover:text-green-800"><StickyNote className="h-4 w-4" />Project update</button>
+                  <button onClick={() => { setQuickOpen(false); navigate('/staff/tasks'); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-slate-600 hover:bg-green-50 hover:text-green-800"><ListTodo className="h-4 w-4" />New task</button>
+                  <button onClick={() => { setQuickOpen(false); navigate('/staff/meetings'); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-slate-600 hover:bg-green-50 hover:text-green-800"><Video className="h-4 w-4" />New meeting</button>
+                  {canUseEmail && <button onClick={() => { setQuickOpen(false); navigate('/staff/email'); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-slate-600 hover:bg-green-50 hover:text-green-800"><Mail className="h-4 w-4" />Send email</button>}
+                </div>}
+              </div>
+              <div className="relative">
+                <button onClick={() => { setNotificationsOpen(!notificationsOpen); setSearchOpen(false); setQuickOpen(false); setMenuOpen(false); }} className="staff-header-icon relative rounded-lg p-1.5 text-slate-500 hover:bg-white hover:text-green-700" aria-label={`Notifications${unreadNotifications ? `, ${unreadNotifications} unread` : ''}`}><Bell className="h-4.5 w-4.5" />{unreadNotifications > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full border-2 border-white bg-red-500 px-0.5 text-[9px] font-bold text-white">{unreadNotifications > 9 ? '9+' : unreadNotifications}</span>}</button>
+                {notificationsOpen && <div className="notification-dropdown fixed left-4 right-4 top-16 z-50 w-auto rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl sm:left-auto sm:right-7 sm:w-[22rem]">
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-1 pb-2"><p className="text-sm font-bold text-slate-800">Notifications {unreadNotifications > 0 && <span className="ml-1 rounded-full bg-green-50 px-2 py-0.5 text-[10px] text-green-700">{unreadNotifications} new</span>}</p><div className="flex items-center gap-2"><button onClick={markAllNotificationsRead} disabled={!notifications.length} className="text-[10px] font-bold text-green-700 hover:underline disabled:cursor-not-allowed disabled:text-slate-400">Mark all read</button><button onClick={clearAllNotifications} disabled={!notifications.length} className="text-[10px] font-bold text-red-600 hover:underline disabled:cursor-not-allowed disabled:text-slate-400">Clear all</button></div></div>
+                  <div className="max-h-80 overflow-auto">{notifications.slice(0, 12).map((item) => <div key={item.id} className={`group flex items-start gap-2 rounded-lg px-2 py-2.5 hover:bg-slate-50 ${item.read_at ? 'opacity-60' : ''}`}><button onClick={() => markNotificationRead(item)} className="flex min-w-0 flex-1 items-start gap-2.5 text-left">
+                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-green-100 text-[10px] font-bold text-green-800">
+                      {item.senderAvatarUrl ? <img crossOrigin="use-credentials" src={item.senderAvatarUrl.startsWith('http') ? item.senderAvatarUrl : `${API_ORIGIN}${item.senderAvatarUrl}`} alt="" className="h-full w-full object-cover" /> : (item.senderName || 'L').split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}
+                    </span>
+                    <span className="min-w-0 flex-1"><span className="block text-xs font-semibold text-slate-800">{item.title}</span>{item.senderName && <span className="mt-0.5 block text-[10px] font-semibold text-green-700">{item.senderName}</span>}<span className="mt-0.5 block truncate text-[11px] text-slate-500">{item.body}</span><span className="mt-1 block text-[10px] text-slate-400">{new Date(item.created_at).toLocaleString()}</span></span>
+                    {!item.read_at && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-green-500" aria-label="Unread" />}
+                  </button><button onClick={() => dismissNotification(item.id)} className="rounded-lg p-1 text-slate-300 hover:bg-red-50 hover:text-red-600" aria-label="Dismiss notification"><X className="h-3.5 w-3.5" /></button></div>)}{!notifications.length && <p className="p-4 text-center text-xs text-slate-400">You’re all caught up.</p>}</div>
+                  <button onClick={enablePushNotifications} className="mt-2 w-full rounded-lg bg-green-50 px-3 py-2 text-xs font-bold text-green-800 hover:bg-green-100">Enable notification alerts</button>{pushMessage && <p role="status" className="mt-2 text-[10px] text-slate-500">{pushMessage}</p>}
+                </div>}
+              </div>
+              <button onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')} className="staff-header-icon rounded-lg p-1.5 text-slate-500 hover:bg-white hover:text-green-700" aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>{theme === 'dark' ? <Sun className="h-4.5 w-4.5" /> : <Moon className="h-4.5 w-4.5" />}</button>
+            </div>
+
             <div className="relative">
-              <button onClick={() => { setQuickOpen(!quickOpen); setSearchOpen(false); setNotificationsOpen(false); }} className="rounded-xl p-2 text-slate-500 hover:bg-slate-100" aria-label="Quick actions" title="Quick actions"><Plus className="h-5 w-5" /></button>
-              {quickOpen && <div className="absolute right-0 top-12 z-50 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
-                <button onClick={() => { setQuickOpen(false); navigate('/staff/tasks'); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-slate-600 hover:bg-green-50 hover:text-green-800"><ListTodo className="h-4 w-4" />New task</button>
-                <button onClick={() => { setQuickOpen(false); navigate('/staff/meetings'); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-slate-600 hover:bg-green-50 hover:text-green-800"><Video className="h-4 w-4" />New meeting</button>
-                {canUseEmail && <button onClick={() => { setQuickOpen(false); navigate('/staff/email'); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-slate-600 hover:bg-green-50 hover:text-green-800"><Mail className="h-4 w-4" />Send email</button>}
+              <button onClick={() => { setMenuOpen(!menuOpen); setSearchOpen(false); setQuickOpen(false); setNotificationsOpen(false); }} className="staff-header-profile flex items-center gap-2 rounded-xl px-1.5 py-1 hover:bg-slate-100 sm:pr-2.5" aria-label="Account menu"><span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-green-100 text-xs font-bold text-green-800 ring-2 ring-white">{user.avatarUrl ? <img crossOrigin="use-credentials" src={`${API_ORIGIN}${user.avatarUrl}`} alt="" className="h-full w-full object-cover" /> : user.name.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</span><span className="hidden text-left sm:block"><span className="block max-w-28 truncate text-xs font-bold text-slate-800">{user.name}</span><span className="block text-[10px] text-slate-400">{prettyRole(user.role)}</span></span><ArrowDown className={`hidden h-3.5 w-3.5 text-slate-400 transition sm:block ${menuOpen ? 'rotate-180' : ''}`} /></button>
+              {menuOpen && <div className="absolute right-0 top-12 z-50 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl">
+                <div className="px-3 pb-2 pt-2"><p className="truncate text-xs font-bold text-slate-800">{user.name}</p><p className="truncate text-[10px] text-slate-400">{user.email}</p></div>
+                <div className="my-1 h-px bg-slate-100" />
+                <button onClick={() => { setMenuOpen(false); navigate('/staff/profile'); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-slate-600 hover:bg-green-50 hover:text-green-800"><UserRound className="h-4 w-4" />My profile</button>
+                <a href="/" className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-slate-600 hover:bg-green-50 hover:text-green-800"><ArrowUpRight className="h-4 w-4" />Public website</a>
+                <button onClick={() => { setMenuOpen(false); setShowSignOut(true); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-slate-600 hover:bg-red-50 hover:text-red-700"><LogOut className="h-4 w-4" />Sign out</button>
               </div>}
             </div>
-            <div className="relative">
-              <button onClick={() => { setNotificationsOpen(!notificationsOpen); setSearchOpen(false); setQuickOpen(false); }} className="relative rounded-xl p-2 text-slate-500 hover:bg-slate-100" aria-label={`Notifications${unreadNotifications ? `, ${unreadNotifications} unread` : ''}`}><Bell className="h-5 w-5" />{unreadNotifications > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full border-2 border-white bg-red-500 px-0.5 text-[9px] font-bold text-white">{unreadNotifications > 9 ? '9+' : unreadNotifications}</span>}</button>
-              {notificationsOpen && <div className="notification-dropdown absolute right-0 top-12 z-50 w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
-                <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-1 pb-2"><p className="text-sm font-bold text-slate-800">Notifications</p><div className="flex items-center gap-2"><button onClick={markAllNotificationsRead} disabled={!notifications.length} className="text-[10px] font-bold text-green-700 hover:underline disabled:cursor-not-allowed disabled:text-slate-400">Mark all read</button><button onClick={clearAllNotifications} disabled={!notifications.length} className="text-[10px] font-bold text-red-600 hover:underline disabled:cursor-not-allowed disabled:text-slate-400">Clear all</button></div></div>
-                <div className="max-h-80 overflow-auto">{notifications.slice(0, 12).map((item) => <div key={item.id} className={`group flex items-start gap-2 rounded-lg px-2 py-2.5 hover:bg-slate-50 ${item.read_at ? 'opacity-60' : ''}`}><button onClick={() => markNotificationRead(item)} className="flex min-w-0 flex-1 items-start gap-2.5 text-left">
-                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-green-100 text-[10px] font-bold text-green-800">
-                    {item.senderAvatarUrl ? <img crossOrigin="use-credentials" src={item.senderAvatarUrl.startsWith('http') ? item.senderAvatarUrl : `${API_ORIGIN}${item.senderAvatarUrl}`} alt="" className="h-full w-full object-cover" /> : (item.senderName || 'L').split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}
-                  </span>
-                  <span className="min-w-0 flex-1"><span className="block text-xs font-semibold text-slate-800">{item.title}</span>{item.senderName && <span className="mt-0.5 block text-[10px] font-semibold text-green-700">{item.senderName}</span>}<span className="mt-0.5 block truncate text-[11px] text-slate-500">{item.body}</span><span className="mt-1 block text-[10px] text-slate-400">{new Date(item.created_at).toLocaleString()}</span></span>
-                  {!item.read_at && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-green-500" aria-label="Unread" />}
-                </button><button onClick={() => dismissNotification(item.id)} className="rounded-lg p-1 text-slate-300 hover:bg-red-50 hover:text-red-600" aria-label="Dismiss notification"><X className="h-3.5 w-3.5" /></button></div>)}{!notifications.length && <p className="p-4 text-center text-xs text-slate-400">You’re all caught up.</p>}</div>
-                <button onClick={enablePushNotifications} className="mt-2 w-full rounded-lg bg-green-50 px-3 py-2 text-xs font-bold text-green-800 hover:bg-green-100">Enable notification alerts</button>{pushMessage && <p role="status" className="mt-2 text-[10px] text-slate-500">{pushMessage}</p>}
-              </div>}
-            </div>
-            <button onClick={() => setMenuOpen(!menuOpen)} className="flex items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-slate-100"><span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-green-100 text-xs font-bold text-green-800">{user.avatarUrl ? <img crossOrigin="use-credentials" src={`${API_ORIGIN}${user.avatarUrl}`} alt="" className="h-full w-full object-cover" /> : user.name.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</span><span className="hidden text-left sm:block"><span className="block text-xs font-bold">{user.name}</span><span className="block text-[10px] text-slate-400">{prettyRole(user.role)}</span></span><ArrowDown className="h-3.5 w-3.5 text-slate-400" /></button>
-            {menuOpen && <div className="absolute right-0 top-12 z-40 w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"><button onClick={() => { setMenuOpen(false); navigate('/staff/profile'); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-slate-600 hover:bg-green-50 hover:text-green-800"><UserRound className="h-4 w-4" />My profile</button><button onClick={() => { setMenuOpen(false); setShowSignOut(true); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-slate-600 hover:bg-red-50 hover:text-red-700"><LogOut className="h-4 w-4" />Sign out</button></div>}
           </div>
         </div>
       </header>}
       <div className={isMessagingView ? 'w-full' : 'mx-auto flex max-w-[1500px]'}>
-        {!isMessagingView && <aside className="sticky top-16 hidden h-[calc(100vh-4rem)] w-60 shrink-0 flex-col border-r border-slate-200 bg-white px-3 py-6 md:flex">
-          <p className="px-3 pb-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Workspace</p>
-          {nav.map(({ id, label, icon: Icon, badge }) => <button key={id} onClick={() => navigate(`/staff/${id === 'home' ? '' : id}`)} className={`mb-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${view === id ? 'bg-green-50 text-green-800' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'}`}><Icon className="h-4 w-4" /><span className="flex-1">{label}</span>{badge > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">{badge}</span>}</button>)}
+        {!isMessagingView && <aside className="staff-sidebar sticky top-16 hidden h-[calc(100vh-4rem)] w-60 shrink-0 flex-col overflow-y-auto border-r border-slate-200 bg-white px-3 py-5 md:flex">
+          {navGroups.map((group) => <div key={group.label} className="mb-4">
+            <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-widest text-slate-400">{group.label}</p>
+            {group.items.map(({ id, label, icon: Icon, badge }) => <button key={id} aria-current={view === id ? 'page' : undefined} onClick={() => navigate(`/staff/${id === 'home' ? '' : id}`)} className={`mb-0.5 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${view === id ? 'bg-green-50 text-green-800 shadow-sm ring-1 ring-green-600/10' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'}`}><Icon className="h-4 w-4 shrink-0" /><span className="flex-1 truncate">{label}</span>{badge > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">{badge}</span>}</button>)}
+          </div>)}
           <div className="mt-auto rounded-xl bg-slate-50 p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Public website</p><p className="mt-1 text-xs text-slate-600">Publishing content updates the site without a code deployment.</p><a href="/" className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-green-700">Open website <ArrowUpRight className="h-3 w-3" /></a></div>
         </aside>}
         <main className={isMessagingView ? 'min-w-0 w-full' : 'min-w-0 flex-1 px-4 py-6 pb-28 sm:px-7 sm:py-8 md:pb-8'}>
@@ -1165,27 +1214,25 @@ export default function StaffPortal() {
           {isMessagingView ? pageContent : <motion.div key={view} initial={{ opacity: 0, y: 14, scale: 0.995 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}>{pageContent}</motion.div>}
         </main>
       </div>
-      {!isMessagingView && <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-2 pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] pt-2 backdrop-blur md:hidden" aria-label="Mobile workspace navigation">
-        <div className="mx-auto w-full max-w-lg">
-          <div ref={navScrollRef} className="staff-nav-scroll mx-auto flex w-full gap-1 overflow-x-auto px-1 pb-1">
-            {nav.map(({ id, label, icon: Icon, badge }) => {
-              const active = view === id;
-              return <button key={id} data-nav-active={active} onClick={() => { setMoreOpen(false); navigate(`/staff/${id === 'home' ? '' : id}`); }} className={`relative flex min-w-[4.75rem] shrink-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] font-semibold transition ${active ? 'bg-green-50 text-green-700' : 'text-slate-500 hover:bg-slate-50'}`}><Icon className="h-5 w-5" />{badge > 0 && <span className="absolute right-1 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-bold text-white">{badge}</span>}<span className="truncate">{label}</span></button>;
-            })}
-            <button data-nav-active={moreOpen || nav.filter((item) => !primaryNavIds.includes(item.id)).some((item) => item.id === view)} onClick={() => setMoreOpen((v) => !v)} className={`flex min-w-[4.75rem] shrink-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] font-semibold transition ${moreOpen || nav.filter((item) => !primaryNavIds.includes(item.id)).some((item) => item.id === view) ? 'bg-green-50 text-green-700' : 'text-slate-500 hover:bg-slate-50'}`}><LayoutGrid className="h-5 w-5" /><span className="truncate">More</span></button>
-          </div>
+      {!isMessagingView && <nav className="staff-bottom-nav fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur md:hidden" aria-label="Primary navigation">
+        <div className="mx-auto grid w-full max-w-lg grid-cols-5 gap-1 px-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] pt-2">
+          {primaryNav.map(({ id, label, shortLabel, icon: Icon, badge }) => <button key={id} data-nav-active={view === id} aria-current={view === id ? 'page' : undefined} onClick={() => { setMoreOpen(false); navigate(`/staff/${id === 'home' ? '' : id}`); }} className="staff-bottom-item relative flex flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] font-semibold text-slate-500 transition hover:bg-slate-50"><Icon className="h-5 w-5" />{badge > 0 && <span className="absolute right-1.5 top-1 flex h-4 min-w-4 items-center justify-center rounded-full border-2 border-white bg-red-500 px-0.5 text-[9px] font-bold text-white">{badge > 9 ? '9+' : badge}</span>}<span className="w-full truncate text-center">{shortLabel || label}</span></button>)}
+          <button data-nav-active={moreActive} aria-expanded={moreOpen} onClick={() => setMoreOpen((value) => !value)} className="staff-bottom-item relative flex flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] font-semibold text-slate-500 transition hover:bg-slate-50"><LayoutGrid className="h-5 w-5" /><span className="w-full truncate text-center">More</span></button>
         </div>
       </nav>}
-      {moreOpen && <div className="fixed inset-0 z-50 md:hidden">
-        <div className="absolute inset-0 bg-slate-900/35" onClick={() => setMoreOpen(false)} />
-        <div className="absolute inset-x-0 bottom-0 rounded-t-3xl border-t border-slate-200 bg-white px-4 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] pt-4 shadow-2xl">
-          <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-slate-200" />
-          <p className="mb-3 px-1 text-xs font-bold uppercase tracking-widest text-slate-400">Workspace</p>
-          <div className="staff-more-grid grid grid-cols-2 gap-2">
-            {nav.map(({ id, label, icon: Icon, badge }) => {
-              const active = view === id;
-              return <button key={id} onClick={() => { setMoreOpen(false); navigate(`/staff/${id === 'home' ? '' : id}`); }} className={`flex items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold ${active ? 'bg-green-50 text-green-800' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'}`}><Icon className="h-4 w-4" /><span className="flex-1">{label}</span>{badge > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">{badge}</span>}</button>;
-            })}
+      {moreOpen && !isMessagingView && <div className="fixed inset-0 z-50 md:hidden">
+        <button className="absolute inset-0 h-full w-full bg-slate-950/40 backdrop-blur-[2px]" onClick={() => setMoreOpen(false)} aria-label="Close navigation" />
+        <div className="staff-more-sheet absolute inset-x-0 bottom-0 max-h-[82vh] overflow-y-auto rounded-t-3xl border-t border-slate-200 bg-white shadow-2xl">
+          <div className="sticky top-0 z-10 border-b border-slate-100 bg-white/95 px-4 pb-3 pt-3 backdrop-blur">
+            <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-200" />
+            <div className="flex items-center justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-widest text-green-700">Workspace</p><h2 className="mt-0.5 font-display text-lg font-bold text-slate-900">All tools</h2></div><button onClick={() => setMoreOpen(false)} className="rounded-xl p-2 text-slate-400 hover:bg-slate-100" aria-label="Close navigation"><X className="h-4 w-4" /></button></div>
+          </div>
+          <div className="space-y-5 px-4 py-4 pb-[calc(env(safe-area-inset-bottom,0px)+5rem)]">
+            {navGroups.map((group) => <section key={group.label}>
+              <p className="mb-2 px-1 text-[10px] font-bold uppercase tracking-widest text-slate-400">{group.label}</p>
+              <div className="grid grid-cols-2 gap-2">{group.items.map(({ id, label, icon: Icon, badge }) => <button key={id} aria-current={view === id ? 'page' : undefined} onClick={() => { setMoreOpen(false); navigate(`/staff/${id === 'home' ? '' : id}`); }} className={`staff-more-card flex min-h-16 items-center gap-3 rounded-2xl border px-3 py-3 text-left text-sm font-semibold transition ${view === id ? 'border-green-300 bg-green-50 text-green-800' : 'border-slate-200 bg-slate-50 text-slate-600'}`}><span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${view === id ? 'bg-green-600 text-white' : 'bg-white text-slate-500'}`}><Icon className="h-4 w-4" /></span><span className="min-w-0 flex-1 truncate">{label}</span>{badge > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">{badge > 9 ? '9+' : badge}</span>}</button>)}</div>
+            </section>)}
+            <a href="/" className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-600"><span className="flex items-center gap-2"><ArrowUpRight className="h-4 w-4 text-green-700" />Open public website</span><span className="text-[10px] font-bold uppercase tracking-wider text-green-700">Live</span></a>
           </div>
         </div>
       </div>}
